@@ -17,6 +17,11 @@
 #
 library(data.table)
 library(susieR)
+
+# From: finngen.gitbook.io/documentation/releases
+n <- 500186
+
+# Input files.
 fg_susie_res <-
   file.path("/project2/mstephens/finngen",
             "finemap_summary_finngen_R13_BMI_IRN.SUSIE.snp.filter.tsv.gz")
@@ -55,20 +60,30 @@ names(fg_dat)[1] <- "chr"
 fg_dat <- subset(fg_dat,chr != 23)
 fg_dat <- transform(fg_dat,chr = factor(chr))
 
+# Here we will focus our fine-mapping efforts on SNPs with MAF > 1%.
+# (which is still >9 million SNPs).
+fg_dat <- transform(fg_dat,maf = pmin(af_alt,1 - af_alt))
+fg_dat <- subset(fg_dat,maf >= 0.01)
+
 # Run susie_rss on each fine-mapping region.
 num_regions <- nrow(finemap_regions)
 for (i in 1:num_regions) {
+
+  # Get the LD matrix.
+  # TO DO.
+  
+  # From the FinnGen paper (Nature 2023): "We allowed up to 10
+  # independent signals per region, and SuSiE reports a 95% credible set
+  # for each independent signal."
+  #
+  # See also:
+  # finngen.gitbook.io/documentation/methods/finemapping
+  # github.com/FINNGEN/finemapping-pipeline (see file R/run_susieR.R)
+  # 
   fit <- susie_rss(z = z,R = R,n = n,L = 10,
                    estimate_residual_variance = FALSE,
                    estimate_prior_variance = TRUE,
                    min_abs_corr = 0,verbose = TRUE)
+  stop()
 }
 
-# From the FinnGen paper (Nature 2023): "We allowed up to 10
-# independent signals per region, and SuSiE reports a 95% credible set
-# for each independent signal."
-#
-# See also:
-# finngen.gitbook.io/documentation/methods/finemapping
-# github.com/FINNGEN/finemapping-pipeline (see file R/run_susieR.R)
-# 

@@ -28,3 +28,6 @@ pdat <- data.frame(region = levels(fg_susie_in$region),
                                  tapply(cs,region,
                                         function (x) length(unique(x)))))
 print(table(pdat$num_cs))
+
+# >99% of the SNPs have MAF greater than 1%.
+print(mean(fg_susie_in$maf > 0.01))
