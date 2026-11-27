@@ -25,5 +25,6 @@ print(nlevels(fg_susie_in$region))
 # Number of CSs (i.e., causal SNPs) per region.
 pdat <- data.frame(region = levels(fg_susie_in$region),
                    num_cs = with(fg_susie_in,
-                                tapply(cs,region,function (x) length(unique(x)))))
+                                 tapply(cs,region,
+                                        function (x) length(unique(x)))))
 print(table(pdat$num_cs))
