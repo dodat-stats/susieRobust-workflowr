@@ -1,5 +1,7 @@
 # Script to finemap BMI using the FinnGen summary statistics.
 #
+# Note base-pair positions are based on human genome assembly hg38.
+#
 # "It is not preferred to use these LD estimate files for
 # e.g. fine-mapping, since many of the fine-mapping methods
 # (e.g. SuSiE) require in-sample LD information for good results!"
@@ -49,10 +51,15 @@ finemap_regions <- finemap_regions[rows,]
 rm(dat,chr,pos0,pos1,rows)
 
 # Import the summary data.
+#
+# For example rs1558902, near the FTO gene on chromosome 16, has a
+# p-value of 1.89e-320. (See: Loos & Yeo, 2014,
+# doi:10.1038/nrendo.2013.227)
 cat("Importing the summary data.\n")
 fg_dat <- fread(finngen_data_file,sep = "\t",header = TRUE,verbose = FALSE)
 class(fg_dat) <- "data.frame"
-fg_dat <- fg_dat[c("#chrom","pos","rsids","pval","beta","sebeta","af_alt")]
+fg_dat <- fg_dat[c("#chrom","pos","ref","alt","rsids","pval","beta","sebeta",
+                   "af_alt")]
 names(fg_dat)[1] <- "chr"
 fg_dat <- subset(fg_dat,chr != 23)
 fg_dat <- transform(fg_dat,chr = as.numeric(chr))
@@ -62,19 +69,31 @@ fg_dat <- transform(fg_dat,chr = as.numeric(chr))
 fg_dat <- transform(fg_dat,maf = pmin(af_alt,1 - af_alt))
 fg_dat <- subset(fg_dat,maf >= 0.01)
 
-# Run susie_rss on each fine-mapping region.
-num_regions <- nrow(finemap_regions)
-for (i in 1:num_regions) {
+# Add row names to this data frame.
+rownames(fg_dat) <- with(fg_dat,sprintf("chr%d_%d_%s_%s",chr,pos,ref,alt))
+fg_dat <- transform(fg_dat,
+                    ref = factor(ref),
+                    alt = factor(alt))
 
-  # Get the summary data.
-  chromosome <- finemap_regions[i,"chr"]
-  pos0       <- finemap_regions[i,"pos0"]
-  pos1       <- finemap_regions[i,"pos1"]
-  region_dat <- subset(fg_dat,
-                       chr == chromosome &
-                       pos >= pos0 &
-                       pos <= pos1)
-  z <- with(region_dat,beta/sebeta)
+stop()
+
+# Run susie_rss on a fine-mapping region.
+
+# ** TESTING **
+i <- which(with(finemap_regions,
+                chr == 16 &
+                pos0 == 50864897 &
+                pos1 == 56777501))
+  
+# Get the summary data.
+chromosome <- finemap_regions[i,"chr"]
+pos0       <- finemap_regions[i,"pos0"]
+pos1       <- finemap_regions[i,"pos1"]
+region_dat <- subset(fg_dat,
+                     chr == chromosome &
+                     pos >= pos0 &
+                     pos <= pos1)
+z <- with(region_dat,beta/sebeta)
     
   # Import the LD matrix.
   #
@@ -83,10 +102,10 @@ for (i in 1:num_regions) {
   # for information on the LD matrices.
   #
   system("./ldstore_v1.1_x86_64 \
-          --bcor imputation_panel_v1_FG_LD_chr1.bcor \
+          --bcor imputation_panel_v1_FG_LD_chr16.bcor \
           --incl-range 159060-3159060 --meta temp")
   system("./ldstore_v1.1_x86_64 \
-          --bcor imputation_panel_v1_FG_LD_chr1.bcor \
+          --bcor imputation_panel_v1_FG_LD_chr16.bcor \
           --incl-range 159060-3159060 --matrix temp2")
   # TO DO.
   
@@ -102,4 +121,3 @@ for (i in 1:num_regions) {
                    estimate_residual_variance = FALSE,
                    estimate_prior_variance = TRUE,
                    min_abs_corr = 0,verbose = TRUE)
-}
