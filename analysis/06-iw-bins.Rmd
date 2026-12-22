@@ -1,0 +1,203 @@
+---
+title: "SuSiE-IW with eigenvalue bins"
+site: workflowr::wflow_site
+output:
+  workflowr::wflow_html:
+    toc: false
+editor_options:
+  chunk_output_type: inline
+---
+
+In the [previous example](05-susie-iw.html), SuSiE-IW used one shrinkage
+parameter for all eigenvalues of the reference LD matrix. Here we fit the
+same model with one shrinkage parameter per bin (IW-bins) and compare
+the results with the original SuSiE-IW and SuSiE-RSS.
+
+## 1. Load the example
+
+The study and reference samples come from the same population. We use a
+simulated 1 Mb region with 2,217 SNPs, $N=200{,}000$, $N_0=1{,}000$,
+three causal SNPs and $h^2=1\%$.
+
+[Download the simulated example](https://raw.githubusercontent.com/dodat-stats/susieRobust-workflowr/master/data/iw-bins/example.rds)
+(46 MiB). Save it as `data/iw-bins/example.rds`. It includes the in-sample
+LD matrix `R`, reference LD matrix `R0` and marginal associations `v`.
+
+```{r}
+# Install the experimental branch once if needed.
+# remotes::install_github("stephenslab/susieRobust@feature/iw-bins")
+library(susieRobust)
+packageVersion("susieRobust")
+packageVersion("susieR")
+
+example <- readRDS("data/iw-bins/example.rds")
+R <- example$R
+R0 <- example$R0
+v <- example$v
+N <- example$N
+J <- ncol(R0)
+causal <- example$causal
+causal
+```
+
+## 2. Fit IW, IW-bins and reference-LD RSS
+
+We use the same marginal associations `v` and reference LD `R0` for all
+three fits. We set `L=10` even though only three SNPs are causal.
+
+The default `eigen_bins=1` gives the original IW fit. With `eigen_bins=10`,
+one bin contains the zero eigenvalues and the other nine split the positive
+eigenvalues by quantile. We reuse the eigendecomposition of `R0` in both fits.
+
+```{r fit-iw}
+E <- eigen(R0, symmetric=TRUE)
+fit_iw <- susie_iw(v=v, R0=R0, N=N, L=10, R0_eigen=E)
+fit_bins <- susie_iw(v=v, R0=R0, N=N, L=10, R0_eigen=E, eigen_bins=10)
+
+fit_iw$selected_lambda
+fit_bins$selected_lambda
+```
+
+As in tutorial 5, we fit RSS using $X^TX=NR_0$ and $X^Ty=Nv$ with
+residual variance fixed at one.
+
+```{r fit-rss}
+fit_rss <- susieR::susie_ss(
+  XtX=N * R0, Xty=N * v, yty=N, n=N, L=10,
+  residual_variance=1, estimate_residual_variance=FALSE,
+  standardize=FALSE, max_iter=100, tol=1e-4,
+  coverage=0.95, min_abs_corr=0.5, n_purity=J)
+```
+
+## 3. Compare posterior inclusion probabilities
+
+Red points mark the causal SNPs. Colored circles mark SNPs in the
+reported 95% credible sets (CSs).
+
+```{r reported-pips, fig.width=9.5, fig.height=9}
+par(mfrow=c(3, 1), mar=c(3.3, 4, 2.2, 1), mgp=c(2, 0.65, 0), cex=1.08)
+plot_pip(fit_iw, causal=causal, R=R0, main="SuSiE-IW",
+         legend_position="topleft")
+plot_pip(fit_bins, causal=causal, R=R0, main="IW-bins (10 bins)",
+         legend_position="topleft")
+plot_pip(fit_rss, causal=causal, R=R0, main="SuSiE-RSS with reference LD",
+         legend_position="topleft")
+par(mfrow=c(1, 1))
+```
+
+IW captures SNPs 972 and 2198. IW-bins also captures **SNP 1804**, whose
+posterior inclusion probability (PIP) increases from
+`r round(fit_iw$pip[1804], 3)` to `r round(fit_bins$pip[1804], 3)`.
+RSS captures all three causal SNPs and reports four additional CSs
+containing no causal SNP.
+
+```{r}
+fit_bins$sets$cs
+```
+
+## 4. Compare the fitted eigenvalues
+
+For each eigenvector $u_j$ of $R_0$, let $d_j$ be its eigenvalue.
+IW replaces $d_j$ by $(1-\lambda)d_j+\lambda$. IW-bins uses the weight
+for the bin containing $d_j$.
+
+Since we simulated the data, we can compare both estimates with the
+in-sample variance $a_j=u_j^T R u_j$ in the same direction. For plotting,
+we average the variances in windows of width 0.2 on the $\log_{10} d_j$
+scale. These windows are separate from the ten bins used for fitting.
+
+```{r eigen-windows}
+U <- E$vectors
+d <- fit_bins$iw$bins$d
+a <- colSums(U * (R %*% U))
+iw <- (1 - fit_iw$selected_lambda) * d + fit_iw$selected_lambda
+bins <- fit_bins$iw$bins$r
+
+window <- round(5 * log10(d))
+w <- aggregate(cbind(d, a, iw, bins) ~ window, subset=d > 0, FUN=mean)
+w$n <- as.integer(table(window[d > 0]))
+zero <- colMeans(cbind(a, iw, bins)[d == 0, ])
+```
+
+```{r spectrum-plot, include=FALSE}
+# Both plots use the same reference eigenvalues, zero column and count strip.
+plot_spectrum <- function(w, zero, n_zero, ratio=FALSE) {
+  op <- par(no.readonly=TRUE)
+  on.exit(par(op))
+  keys <- if (ratio) c("iw", "bins") else c("a", "iw", "bins")
+  cols <- c(a="#172A3C", iw="#0072B2", bins="#00875F")
+  marks <- c(a=16, iw=21, bins=17)
+  labels <- c(a="In-sample LD", iw="SuSiE-IW", bins="IW-bins (10)")
+  guide <- if (ratio) "Exact agreement" else "Reference LD"
+  xlim <- c(-5.15, 2.45)
+  ylim <- if (ratio) c(0, 2) else c(-3.12, 2.45)
+
+  par(mar=rep(0, 4), las=1, xaxs="i", yaxs="i", col.axis="#4A6072")
+  plot.new()
+  legend("top", c(paste0(c(labels[keys], guide), "    "), "Directions"),
+         horiz=TRUE, bty="n", col=c(cols[keys], "#778692", "#94B6CF"),
+         lty=c(rep(1, length(keys)), 2, NA), pch=c(marks[keys], NA, 15),
+         pt.bg="white", lwd=2, cex=.89, text.width=NA)
+
+  par(fig=c(.098, .977, .305, .865), new=TRUE)
+  plot(NA, xlim=xlim, ylim=ylim, axes=FALSE, ann=FALSE)
+  rect(xlim[1], ylim[1], -4.25, ylim[2], col="#EFF3F6", border=NA)
+  if (ratio) {
+    ticks <- seq(0, 2, by=.5)
+    abline(h=ticks, col="#DFE6EB")
+    abline(h=1, lty=2, lwd=1.8, col="#778692")
+    axis(2, ticks, tick=FALSE, line=-.5)
+    mtext("Fitted / in-sample variance", 2, line=3, las=0)
+  } else {
+    abline(h=-3:2, col="#DFE6EB")
+    abline(0, 1, lty=2, lwd=1.8, col="#778692")
+    axis(2, -3:2, expression(10^-3,10^-2,10^-1,1,10,100), tick=FALSE, line=-.5)
+    mtext("Variance", 2, line=3, las=0)
+  }
+
+  # Stagger symbols along overlapping curves, keeping isolated points visible.
+  keep <- w$n >= 10
+  isolated <- !c(FALSE, head(keep, -1)) & !c(tail(keep, -1), FALSE)
+  for (i in seq_along(keys)) {
+    key <- keys[i]
+    y <- if (ratio) w[[key]] / w$a else log10(w[[key]])
+    y0 <- if (ratio) zero[key] / zero["a"] else log10(zero[key])
+    lines(log10(w$d), ifelse(keep, y, NA), col=cols[key], lwd=2)
+    show <- !keep | isolated | seq_along(y) %% length(keys) == i-1
+    points(log10(w$d[show]), y[show], col=cols[key], pch=marks[key], bg="white", lwd=1.6)
+    x0 <- -4.7 + .22*(i - (length(keys)+1)/2)
+    points(x0, y0, col=cols[key], pch=marks[key], lwd=1.8)
+  }
+
+  par(fig=c(.098, .977, .165, .285), new=TRUE)
+  plot(NA, xlim=xlim, ylim=c(0, 1.06*max(w$n)), axes=FALSE, ann=FALSE)
+  rect(xlim[1], 0, -4.25, Inf, col="#EFF3F6", border=NA)
+  text(-4.7, max(w$n)/2, format(n_zero, big.mark=","), col="#4A6072", cex=.9)
+  rect(w$window/5-.087, 0, w$window/5+.087, w$n, col="#94B6CF", border=NA)
+  axis(2, c(0,max(w$n)), tick=FALSE, line=-.5, cex.axis=.85)
+  axis(1, c(-4.7, -4, -2, 0, 2), expression(0,10^-4,10^-2,1,100), tick=FALSE, line=-.5)
+  mtext(expression("Reference eigenvalue "*d[j]), 1, line=2.3)
+}
+```
+
+```{r eigen-variance, echo=FALSE, fig.width=9.5, fig.height=5.2, fig.alt="Fitted and in-sample variances along reference LD eigenvectors. IW-bins lifts the small positive eigenvalues closer to the in-sample variance. Bars show counts."}
+plot_spectrum(w, zero, sum(d == 0))
+```
+
+The dashed line gives the reference variance $d_j$. The bars count the
+directions in each window. Lines connect windows with at least ten directions.
+The shaded column shows the average over the 1,218 zero eigenvalues.
+
+To see the differences more clearly, divide the mean fitted variance by
+the mean in-sample variance in each window. We do the same for the zero
+eigenvalues, treating them as a single group. The dashed line now marks
+a ratio of one.
+
+```{r eigen-ratio, echo=FALSE, fig.width=9.5, fig.height=5.2, fig.alt="Fitted variance relative to in-sample variance. For the 1,218 zero directions, the ratio is 0.40 for SuSiE-IW and 0.82 for IW-bins. The bars count positive eigenvalues per window."}
+plot_spectrum(w, zero, sum(d == 0), ratio=TRUE)
+```
+
+For the zero eigenvalues, IW estimates about 40% of the in-sample variance
+and IW-bins estimates 82%. Near $d_j=0.01$, IW estimates about 25% and
+IW-bins estimates almost 100%. For some smaller eigenvalues IW-bins
+overestimates the variance.

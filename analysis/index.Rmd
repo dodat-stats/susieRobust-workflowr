@@ -23,6 +23,8 @@ reference LD differs from the study LD.
    initializations, their ELBO trajectories, and the fixed-eta0 profile.
 5. [SuSiE-IW with multiple starts](05-susie-iw.html): simulate new associations,
    inspect multiple-start selection, and compare IW and reference-LD RSS PIPs.
+6. [SuSiE-IW with eigenvalue bins](06-iw-bins.html) shows how to fit IW-bins
+   and compare its PIPs with IW and reference-LD RSS at one simulated locus.
 
 The tutorials use saved LD matrices, so Python and stdpopsim are optional.
 The [source code and example data](https://github.com/dodat-stats/susieRobust-workflowr)
