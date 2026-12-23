@@ -662,16 +662,6 @@ zero &lt;- colMeans(cbind(a, iw, bins)[d == 0, ])</code></pre>
 class="math inline">\(d_j\)</span>. The bars count the directions in
 each window. Lines connect windows with at least ten directions. The
 shaded column shows the average over the 1,218 zero eigenvalues.</p>
-<p>To see the differences more clearly, divide the mean fitted variance
-by the mean in-sample variance in each window. We do the same for the
-zero eigenvalues, treating them as a single group. The dashed line now
-marks a ratio of one.</p>
-<p><img src="figure/06-iw-bins.Rmd/eigen-ratio-1.png" alt="Fitted variance relative to in-sample variance. For the 1,218 zero directions, the ratio is 0.40 for SuSiE-IW and 0.82 for IW-bins. The bars count positive eigenvalues per window." width="912" style="display: block; margin: auto;" /></p>
-<p>For the zero eigenvalues, IW estimates about 40% of the in-sample
-variance and IW-bins estimates 82%. Near <span
-class="math inline">\(d_j=0.01\)</span>, IW estimates about 25% and
-IW-bins estimates almost 100%. For some smaller eigenvalues IW-bins
-overestimates the variance.</p>
 <br>
 <p>
 <button type="button" class="btn btn-default btn-workflowr btn-workflowr-sessioninfo" data-toggle="collapse" data-target="#workflowr-sessioninfo" style="display: block;">

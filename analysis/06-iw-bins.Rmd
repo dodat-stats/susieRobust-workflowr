@@ -120,21 +120,19 @@ zero <- colMeans(cbind(a, iw, bins)[d == 0, ])
 ```
 
 ```{r spectrum-plot, include=FALSE}
-# Both plots use the same reference eigenvalues, zero column and count strip.
-plot_spectrum <- function(w, zero, n_zero, ratio=FALSE) {
+plot_spectrum <- function(w, zero, n_zero) {
   op <- par(no.readonly=TRUE)
   on.exit(par(op))
-  keys <- if (ratio) c("iw", "bins") else c("a", "iw", "bins")
+  keys <- c("a", "iw", "bins")
   cols <- c(a="#172A3C", iw="#0072B2", bins="#00875F")
   marks <- c(a=16, iw=21, bins=17)
   labels <- c(a="In-sample LD", iw="SuSiE-IW", bins="IW-bins (10)")
-  guide <- if (ratio) "Exact agreement" else "Reference LD"
   xlim <- c(-5.15, 2.45)
-  ylim <- if (ratio) c(0, 2) else c(-3.12, 2.45)
+  ylim <- c(-3.12, 2.45)
 
   par(mar=rep(0, 4), las=1, xaxs="i", yaxs="i", col.axis="#4A6072")
   plot.new()
-  legend("top", c(paste0(c(labels[keys], guide), "    "), "Directions"),
+  legend("top", c(paste0(c(labels[keys], "Reference LD"), "    "), "Directions"),
          horiz=TRUE, bty="n", col=c(cols[keys], "#778692", "#94B6CF"),
          lty=c(rep(1, length(keys)), 2, NA), pch=c(marks[keys], NA, 15),
          pt.bg="white", lwd=2, cex=.89, text.width=NA)
@@ -142,26 +140,18 @@ plot_spectrum <- function(w, zero, n_zero, ratio=FALSE) {
   par(fig=c(.098, .977, .305, .865), new=TRUE)
   plot(NA, xlim=xlim, ylim=ylim, axes=FALSE, ann=FALSE)
   rect(xlim[1], ylim[1], -4.25, ylim[2], col="#EFF3F6", border=NA)
-  if (ratio) {
-    ticks <- seq(0, 2, by=.5)
-    abline(h=ticks, col="#DFE6EB")
-    abline(h=1, lty=2, lwd=1.8, col="#778692")
-    axis(2, ticks, tick=FALSE, line=-.5)
-    mtext("Fitted / in-sample variance", 2, line=3, las=0)
-  } else {
-    abline(h=-3:2, col="#DFE6EB")
-    abline(0, 1, lty=2, lwd=1.8, col="#778692")
-    axis(2, -3:2, expression(10^-3,10^-2,10^-1,1,10,100), tick=FALSE, line=-.5)
-    mtext("Variance", 2, line=3, las=0)
-  }
+  abline(h=-3:2, col="#DFE6EB")
+  abline(0, 1, lty=2, lwd=1.8, col="#778692")
+  axis(2, -3:2, expression(10^-3,10^-2,10^-1,1,10,100), tick=FALSE, line=-.5)
+  mtext("Variance", 2, line=3, las=0)
 
   # Stagger symbols along overlapping curves, keeping isolated points visible.
   keep <- w$n >= 10
   isolated <- !c(FALSE, head(keep, -1)) & !c(tail(keep, -1), FALSE)
   for (i in seq_along(keys)) {
     key <- keys[i]
-    y <- if (ratio) w[[key]] / w$a else log10(w[[key]])
-    y0 <- if (ratio) zero[key] / zero["a"] else log10(zero[key])
+    y <- log10(w[[key]])
+    y0 <- log10(zero[key])
     lines(log10(w$d), ifelse(keep, y, NA), col=cols[key], lwd=2)
     show <- !keep | isolated | seq_along(y) %% length(keys) == i-1
     points(log10(w$d[show]), y[show], col=cols[key], pch=marks[key], bg="white", lwd=1.6)
@@ -187,17 +177,3 @@ plot_spectrum(w, zero, sum(d == 0))
 The dashed line gives the reference variance $d_j$. The bars count the
 directions in each window. Lines connect windows with at least ten directions.
 The shaded column shows the average over the 1,218 zero eigenvalues.
-
-To see the differences more clearly, divide the mean fitted variance by
-the mean in-sample variance in each window. We do the same for the zero
-eigenvalues, treating them as a single group. The dashed line now marks
-a ratio of one.
-
-```{r eigen-ratio, echo=FALSE, fig.width=9.5, fig.height=5.2, fig.alt="Fitted variance relative to in-sample variance. For the 1,218 zero directions, the ratio is 0.40 for SuSiE-IW and 0.82 for IW-bins. The bars count positive eigenvalues per window."}
-plot_spectrum(w, zero, sum(d == 0), ratio=TRUE)
-```
-
-For the zero eigenvalues, IW estimates about 40% of the in-sample variance
-and IW-bins estimates 82%. Near $d_j=0.01$, IW estimates about 25% and
-IW-bins estimates almost 100%. For some smaller eigenvalues IW-bins
-overestimates the variance.
