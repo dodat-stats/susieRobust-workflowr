@@ -1,5 +1,5 @@
 ---
-title: "SuSiE-IW with eigenvalue bins"
+title: "SuSiE-IW with eigenvalue bins and double shrinkage"
 site: workflowr::wflow_site
 output:
   workflowr::wflow_html:
@@ -9,9 +9,11 @@ editor_options:
 ---
 
 In the [previous example](05-susie-iw.html), SuSiE-IW used one shrinkage
-parameter for all eigenvalues of the reference LD matrix. Here we fit the
-same model with one shrinkage parameter per bin (IW-bins) and compare
-the results with the original SuSiE-IW and SuSiE-RSS.
+parameter for all eigenvalues of the reference LD matrix. Here we compare
+two ways to give small eigenvalues more flexibility. **IW-bins** learns
+ten shrinkage parameters. **Double shrinkage** first uses the reference
+panel to estimate a nonlinear curve, then learns one weight from the
+association data. Do they recover the same signals at this locus?
 
 ## 1. Load the example
 
@@ -24,8 +26,8 @@ three causal SNPs and $h^2=1\%$.
 LD matrix `R`, reference LD matrix `R0` and marginal associations `v`.
 
 ```{r}
-# Install the experimental branch once if needed.
-# remotes::install_github("stephenslab/susieRobust@feature/iw-bins")
+# Install the revision used by this tutorial once if needed.
+# remotes::install_github("stephenslab/susieRobust@aede33f61e9e92a29c37923533b8a7eafbdaccf7")
 library(susieRobust)
 packageVersion("susieRobust")
 packageVersion("susieR")
@@ -35,19 +37,24 @@ R <- example$R
 R0 <- example$R0
 v <- example$v
 N <- example$N
+N0 <- example$N0
 J <- ncol(R0)
 causal <- example$causal
 causal
 ```
 
-## 2. Fit IW, IW-bins and reference-LD RSS
+## 2. Fit the four methods
 
-We use the same marginal associations `v` and reference LD `R0` for all
-three fits. We set `L=10` even though only three SNPs are causal.
+All four fits use the same marginal associations `v` and reference LD
+`R0`. We set `L=10` even though only three SNPs are causal. We reserve
+the study LD `R` and the causal SNPs for evaluation.
+
+### SuSiE-IW and IW-bins
 
 The default `eigen_bins=1` gives the original IW fit. With `eigen_bins=10`,
 one bin contains the zero eigenvalues and the other nine split the positive
-eigenvalues by quantile. We reuse the eigendecomposition of `R0` in both fits.
+eigenvalues by quantile. We reuse the eigendecomposition of `R0` in all
+three IW fits.
 
 ```{r fit-iw}
 E <- eigen(R0, symmetric=TRUE)
@@ -57,6 +64,46 @@ fit_bins <- susie_iw(v=v, R0=R0, N=N, L=10, R0_eigen=E, eigen_bins=10)
 fit_iw$selected_lambda
 fit_bins$selected_lambda
 ```
+
+### Double shrinkage
+
+Suppose $R_0 u_j=d_j u_j$. We first compute the Ledoit–Wolf
+nonlinear estimate $L_j$ from the reference eigenvalues and $N_0$.
+Then we shrink $L_j$ toward one with a single weight $w$,
+
+$$g_j=(1-w)L_j+w.$$
+
+The adjustment $w(1-L_j)$ is close to $w$ for small $L_j$ and close to
+zero for $L_j$ near one. Even when $d_j=0$, the first step gives a
+positive estimate $L_0$. We therefore bound the **final** null variance
+$g_0=(1-w)L_0+w$ by 0.2.
+
+The helper below fits $w$ and the IW concentration jointly using `v`.
+It uses the same four starting concentrations and the same credible-set
+purity filter based on `R0` as IW-bins. Double shrinkage is experimental
+and uses internal functions from the package revision above.
+If you are working outside the repository, save the code below as
+`code/iw-bins/double-shrinkage.R`.
+
+<details>
+<summary>Show the R helper for double shrinkage</summary>
+
+```{r double-code, code=readLines("code/iw-bins/double-shrinkage.R"), eval=FALSE}
+```
+
+</details>
+
+```{r fit-double}
+source("code/iw-bins/double-shrinkage.R", local=TRUE)
+fit_double <- fit_iw_double(v=v, R0=R0, N=N, N0=N0, R0_eigen=E, L=10)
+stopifnot(fit_iw$converged, fit_bins$converged, fit_double$converged)
+c(w=fit_double$w, L0=fit_double$lw[J], g0=fit_double$g[J])
+```
+
+Here the fitted weight is only `r sprintf("%.3f%%", 100 * fit_double$w)`,
+yet it nearly doubles the variance assigned to the null space.
+
+### SuSiE-RSS with reference LD
 
 As in tutorial 5, we fit RSS using $X^TX=NR_0$ and $X^Ty=Nv$ with
 residual variance fixed at one.
@@ -71,37 +118,62 @@ fit_rss <- susieR::susie_ss(
 
 ## 3. Compare posterior inclusion probabilities
 
-Red points mark the causal SNPs. Colored circles mark SNPs in the
-reported 95% credible sets (CSs).
+**IW-bins and double shrinkage both recover all three causal SNPs in
+three 95% credible sets (CSs).** To see where the two fits differ, compare
+the posterior inclusion probabilities (PIPs) at each causal SNP.
 
-```{r reported-pips, fig.width=9.5, fig.height=9}
-par(mfrow=c(3, 1), mar=c(3.3, 4, 2.2, 1), mgp=c(2, 0.65, 0), cex=1.08)
+```{r compare-fits}
+fits <- list("SuSiE-IW"=fit_iw, "IW-bins (10)"=fit_bins,
+             "Double shrinkage"=fit_double, "SuSiE-RSS"=fit_rss)
+compare_fit <- function(fit) {
+  sets <- fit$sets$cs
+  hit <- vapply(sets, function(s) any(s %in% causal), logical(1))
+  captured <- sum(causal %in% unlist(sets))
+  c(sprintf("%.3f", fit$pip[causal]), captured, length(sets), sum(!hit))
+}
+comparison <- t(vapply(fits, compare_fit, character(length(causal) + 3)))
+colnames(comparison) <- c(paste("PIP at", causal), "Causes in CSs", "CSs",
+                          "CSs without a cause")
+knitr::kable(comparison, align="r")
+```
+
+The difference from scalar IW is clearest at **SNP 1804**. Its PIP
+rises from `r comparison[1, 2]` with SuSiE-IW to `r comparison[2, 2]`
+with IW-bins and `r comparison[3, 2]` with double shrinkage.
+Red points mark the causal SNPs. Colored circles mark SNPs in reported CSs.
+
+```{r reported-pips, fig.width=9.5, fig.height=11, fig.alt="PIPs for four fits. Both IW-bins and double shrinkage recover the signal at SNP 1804 missed by scalar IW. RSS reports four additional sets without causal SNPs."}
+par(mfrow=c(4, 1), mar=c(3.3, 4, 2.2, 1), mgp=c(2, 0.65, 0), cex=1.08)
 plot_pip(fit_iw, causal=causal, R=R0, main="SuSiE-IW",
          legend_position="topleft")
 plot_pip(fit_bins, causal=causal, R=R0, main="IW-bins (10 bins)",
+         legend_position="topleft")
+plot_pip(fit_double, causal=causal, R=R0, main="Double shrinkage",
          legend_position="topleft")
 plot_pip(fit_rss, causal=causal, R=R0, main="SuSiE-RSS with reference LD",
          legend_position="topleft")
 par(mfrow=c(1, 1))
 ```
 
-IW captures SNPs 972 and 2198. IW-bins also captures **SNP 1804**, whose
-posterior inclusion probability (PIP) increases from
-`r round(fit_iw$pip[1804], 3)` to `r round(fit_bins$pip[1804], 3)`.
-RSS captures all three causal SNPs and reports four additional CSs
+IW-bins and double shrinkage both put SNPs 1804 and 1843 in the same CS.
+The only difference in set membership is SNP 2203, which double shrinkage
+adds to the set containing 2198. Although the PIP for 2198 is only 0.138,
+it belongs to a group of highly correlated SNPs that share the posterior
+mass. RSS captures all three causes and reports four additional CSs
 containing no causal SNP.
 
 ```{r}
 fit_bins$sets$cs
+fit_double$sets$cs
 ```
 
 ## 4. Compare the fitted eigenvalues
 
 For each eigenvector $u_j$ of $R_0$, let $d_j$ be its eigenvalue.
 IW replaces $d_j$ by $(1-\lambda)d_j+\lambda$. IW-bins uses the weight
-for the bin containing $d_j$.
+for the bin containing $d_j$. Double shrinkage uses the fitted $g_j$ above.
 
-Since we simulated the data, we can compare both estimates with the
+Since we simulated the data, we can compare all three estimates with the
 in-sample variance $a_j=u_j^T R u_j$ in the same direction. For plotting,
 we average the variances in windows of width 0.2 on the $\log_{10} d_j$
 scale. These windows are separate from the ten bins used for fitting.
@@ -112,30 +184,33 @@ d <- fit_bins$iw$bins$d
 a <- colSums(U * (R %*% U))
 iw <- (1 - fit_iw$selected_lambda) * d + fit_iw$selected_lambda
 bins <- fit_bins$iw$bins$r
+ds <- fit_double$g
 
 window <- round(5 * log10(d))
-w <- aggregate(cbind(d, a, iw, bins) ~ window, subset=d > 0, FUN=mean)
-w$n <- as.integer(table(window[d > 0]))
-zero <- colMeans(cbind(a, iw, bins)[d == 0, ])
+groups <- aggregate(cbind(d, a, iw, bins, ds) ~ window, subset=d > 0, FUN=mean)
+groups$n <- as.integer(table(window[d > 0]))
+zero <- colMeans(cbind(a, iw, bins, ds)[d == 0, ])
 ```
 
 ```{r spectrum-plot, include=FALSE}
 plot_spectrum <- function(w, zero, n_zero) {
   op <- par(no.readonly=TRUE)
   on.exit(par(op))
-  keys <- c("a", "iw", "bins")
-  cols <- c(a="#172A3C", iw="#0072B2", bins="#00875F")
-  marks <- c(a=16, iw=21, bins=17)
-  labels <- c(a="In-sample LD", iw="SuSiE-IW", bins="IW-bins (10)")
+  keys <- c("a", "iw", "bins", "ds")
+  cols <- c(a="#172A3C", iw="#0072B2", bins="#00875F", ds="#743AA3")
+  marks <- c(a=16, iw=21, bins=17, ds=23)
+  labels <- c(a="In-sample LD", iw="SuSiE-IW", bins="IW-bins (10)",
+              ds="Double shrinkage")
   xlim <- c(-5.15, 2.45)
   ylim <- c(-3.12, 2.45)
 
   par(mar=rep(0, 4), las=1, xaxs="i", yaxs="i", col.axis="#4A6072")
   plot.new()
-  legend("top", c(paste0(c(labels[keys], "Reference LD"), "    "), "Directions"),
+  legend("top", c(paste0(c(labels[keys], "Reference LD"), "   "), "Directions"),
          horiz=TRUE, bty="n", col=c(cols[keys], "#778692", "#94B6CF"),
          lty=c(rep(1, length(keys)), 2, NA), pch=c(marks[keys], NA, 15),
-         pt.bg="white", lwd=2, cex=.89, text.width=NA)
+         pt.bg="white", lwd=2, cex=.85, x.intersp=.8, seg.len=1.45,
+         text.width=NA)
 
   par(fig=c(.098, .977, .305, .865), new=TRUE)
   plot(NA, xlim=xlim, ylim=ylim, axes=FALSE, ann=FALSE)
@@ -155,8 +230,8 @@ plot_spectrum <- function(w, zero, n_zero) {
     lines(log10(w$d), ifelse(keep, y, NA), col=cols[key], lwd=2)
     show <- !keep | isolated | seq_along(y) %% length(keys) == i-1
     points(log10(w$d[show]), y[show], col=cols[key], pch=marks[key], bg="white", lwd=1.6)
-    x0 <- -4.7 + .22*(i - (length(keys)+1)/2)
-    points(x0, y0, col=cols[key], pch=marks[key], lwd=1.8)
+    x0 <- -4.7 + .20*(i - (length(keys)+1)/2)
+    points(x0, y0, col=cols[key], pch=marks[key], bg="white", lwd=1.8)
   }
 
   par(fig=c(.098, .977, .165, .285), new=TRUE)
@@ -170,10 +245,15 @@ plot_spectrum <- function(w, zero, n_zero) {
 }
 ```
 
-```{r eigen-variance, echo=FALSE, fig.width=9.5, fig.height=5.2, fig.alt="Fitted and in-sample variances along reference LD eigenvectors. IW-bins lifts the small positive eigenvalues closer to the in-sample variance. Bars show counts."}
-plot_spectrum(w, zero, sum(d == 0))
+```{r eigen-variance, echo=FALSE, fig.width=9.5, fig.height=5.2, fig.alt="IW-bins and double shrinkage both lift small reference eigenvalues toward the in-sample variance. Bars count directions."}
+plot_spectrum(groups, zero, sum(d == 0))
 ```
 
 The dashed line gives the reference variance $d_j$. The bars count the
 directions in each window. Lines connect windows with at least ten directions.
 The shaded column shows the average over the 1,218 zero eigenvalues.
+
+At this locus one learned weight recovers the extra signal found by
+IW-bins, even though the fitted variance curves differ. This example
+was chosen to illustrate a gain with IW-bins. Comparing power and
+coverage requires many simulated traits.
